@@ -11,6 +11,18 @@ enum AudioPipeline {
         return sqrt(power / Double(samples.count))
     }
 
+    /// 去掉直流分量后的有效电平。ATPCM/ADPCM 静音会解出一段恒定直流，
+    /// 单看 RMS 无法与真实语音区分；这里用标准差判断是否存在交流信号。
+    static func acRootMeanSquare(_ samples: [Int16]) -> Double {
+        guard !samples.isEmpty else { return 0 }
+        let mean = samples.reduce(0.0) { $0 + Double($1) } / Double(samples.count)
+        let power = samples.reduce(0.0) { partial, sample in
+            let value = Double(sample) - mean
+            return partial + value * value
+        }
+        return sqrt(power / Double(samples.count))
+    }
+
     static func prepareForWhisper(_ samples: [Int16], sampleRate: Int, gainDB: Double) -> [Int16] {
         let gain = pow(10.0, gainDB / 20.0)
         let amplified = samples.map { sample -> Int16 in

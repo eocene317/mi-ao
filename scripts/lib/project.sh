@@ -30,8 +30,8 @@ fi
 INSTALLED_BIN="$INSTALL_APP/Contents/MacOS/$EXECUTABLE_NAME"
 
 MODEL_DIR="${VOICE_BRIDGE_MODEL_DIR:-$HOME/.cache/mi-ao}"
-MODEL_PATH="$MODEL_DIR/ggml-base.bin"
-MODEL_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin"
+MODEL_PATH="$MODEL_DIR/ggml-small.bin"
+MODEL_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin"
 MODEL_SHA_FILE="$ROOT/Resources/WhisperModel.sha256"
 [[ -f "$MODEL_SHA_FILE" ]] || {
   echo "错误：缺少语音模型校验契约：$MODEL_SHA_FILE" >&2

@@ -25,7 +25,7 @@ enum MiAoRuntimeStatus: Equatable {
         case .recording: return "正在听你说话"
         case .processing(let count):
             return count > 1 ? "后台转写中 · 另有一条等待" : "后台转写中 · 可继续说话"
-        case .sent: return "已发送到 Codex"
+        case .sent: return "已粘贴到当前应用"
         case .disconnected: return "遥控器已断开 · 正在重连"
         case .reconnecting(let attempt, let delaySeconds):
             return "重连第 \(attempt) 次 · \(delaySeconds) 秒后继续"

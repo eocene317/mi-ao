@@ -874,6 +874,13 @@ final class BLEVoiceBridge: NSObject, CBCentralManagerDelegate, CBPeripheralDele
         }
 
         state = .ready
+        let acRms = AudioPipeline.acRootMeanSquare(captured)
+        guard acRms >= 200 else {
+            log("未检测到语音，取消（交流 RMS \(Int(acRms.rounded()))）：\(reason)")
+            publish(.error("未检测到语音，请按住语音键说话"))
+            publishReadyStatus()
+            return
+        }
         guard let speechJobs else {
             log("本次处理失败：转写队列未初始化")
             publish(.error("转写队列未初始化"))
@@ -895,7 +902,7 @@ final class BLEVoiceBridge: NSObject, CBCentralManagerDelegate, CBPeripheralDele
                 self.log("转写：\(output.transcript)")
                 self.log("录音保存：\(output.wavURL.path)")
                 if output.submitted {
-                    self.log("已发送到 Codex")
+                    self.log("已粘贴到当前应用")
                     self.publish(.sent)
                 } else if let submissionError = output.submissionError {
                     self.log("本次提交失败：\(submissionError)")

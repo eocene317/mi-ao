@@ -2,17 +2,34 @@
 import Foundation
 
 struct WhisperTranscriber {
-    static let defaultChinesePrompt = "米遥。Codex。项目。代码。测试。发送。"
+    static let defaultChinesePrompt = "米遥。Codex。T3 Code。会话。终端。遥控器。项目。代码。测试。发送。"
 
     let executableURL: URL
     let modelURL: URL
     let language: String
     let prompt: String?
+    let cloudConfig: CloudASRConfig?
 
     init(
         configuration: Configuration,
         modelVerifier: ModelIntegrityVerifier = .production()
     ) throws {
+        language = configuration.language
+        prompt =
+            configuration.whisperPrompt
+            ?? (configuration.language.lowercased().hasPrefix("zh") ? Self.defaultChinesePrompt : nil)
+        cloudConfig = CloudASRConfig.load()
+
+        let localExecutable = Self.resolveExecutable(configuration.whisperPath)
+        let localModel = URL(fileURLWithPath: configuration.modelPath)
+
+        // 配了云端识别就不强依赖本地模型；本地仍作为失败时的回退。
+        if cloudConfig != nil {
+            executableURL = localExecutable
+            modelURL = localModel
+            return
+        }
+
         switch modelVerifier.verify(modelPath: configuration.modelPath) {
         case .valid:
             break
@@ -37,31 +54,48 @@ struct WhisperTranscriber {
                 "Whisper 模型无法读取：\(configuration.modelPath)\n请检查权限或执行“修复安装”"
             )
         }
-        modelURL = URL(fileURLWithPath: configuration.modelPath)
-        language = configuration.language
-        prompt =
-            configuration.whisperPrompt
-            ?? (configuration.language.lowercased().hasPrefix("zh") ? Self.defaultChinesePrompt : nil)
 
         if let explicit = configuration.whisperPath {
             guard FileManager.default.isExecutableFile(atPath: explicit) else {
                 throw BridgeError.transcription("whisper-cli 不可执行：\(explicit)")
             }
-            executableURL = URL(fileURLWithPath: explicit)
-            return
         }
 
+        guard FileManager.default.isExecutableFile(atPath: localExecutable.path) else {
+            throw BridgeError.transcription("找不到 whisper-cli，请先运行 scripts/setup.sh")
+        }
+        executableURL = localExecutable
+        modelURL = localModel
+    }
+
+    private static func resolveExecutable(_ explicit: String?) -> URL {
+        if let explicit, !explicit.isEmpty {
+            return URL(fileURLWithPath: explicit)
+        }
         let candidates = [
             "/opt/homebrew/bin/whisper-cli",
             "/usr/local/bin/whisper-cli",
         ]
-        guard let path = candidates.first(where: FileManager.default.isExecutableFile(atPath:)) else {
-            throw BridgeError.transcription("找不到 whisper-cli，请先运行 scripts/setup.sh")
+        if let path = candidates.first(where: FileManager.default.isExecutableFile(atPath:)) {
+            return URL(fileURLWithPath: path)
         }
-        executableURL = URL(fileURLWithPath: path)
+        return URL(fileURLWithPath: "/usr/bin/false")
     }
 
     func transcribe(wavURL: URL) throws -> String {
+        if let cloudConfig {
+            do {
+                return try CloudASR.transcribe(wavURL: wavURL, config: cloudConfig)
+            } catch {
+                let canFallback =
+                    FileManager.default.fileExists(atPath: modelURL.path)
+                    && FileManager.default.isExecutableFile(atPath: executableURL.path)
+                guard canFallback else { throw error }
+                FileHandle.standardError.write(
+                    Data("云端识别失败，回退本地 whisper：\(error.localizedDescription)\n".utf8)
+                )
+            }
+        }
         let outputBase = wavURL.deletingPathExtension().appendingPathExtension("whisper")
         let outputTextURL = URL(fileURLWithPath: outputBase.path + ".txt")
         try? FileManager.default.removeItem(at: outputTextURL)

@@ -24,6 +24,11 @@ enum CodexTaskDirection: Equatable {
 struct CodexSubmitter {
     static let accessibilityLaunchArgument = "--force-renderer-accessibility"
 
+    /// 除 Codex 之外，这些前台应用粘贴后也自动回车（都是"发消息"语义的 AI 工作台）。
+    static let autoSubmitBundleIdentifiers: Set<String> = [
+        "com.t3tools.t3code",
+    ]
+
     private let bundleIdentifier = "com.openai.codex"
 
     static func sanitizedLaunchEnvironment(
@@ -61,47 +66,62 @@ struct CodexSubmitter {
             return
         }
 
-        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).first else {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-            completion(.failure(BridgeError.submission("Codex 未运行；transcript 已复制到剪贴板")))
+        let frontmostBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        let codexApp = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).first
+
+        // 前台是 Codex：沿用原来的路径，聚焦唯一输入框后粘贴并回车。
+        if frontmostBundle == bundleIdentifier, let codexApp {
+            codexApp.activate(options: [.activateAllWindows])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                if !force {
+                    let applicationElement = AXUIElementCreateApplication(codexApp.processIdentifier)
+                    guard focusCodexEditorWithAccessibility(in: applicationElement) else {
+                        copyOnly(text)
+                        completion(
+                            .failure(
+                                BridgeError.submission(
+                                    "无法安全聚焦唯一的 Codex 输入框；请使用 ./scripts/codex-accessibility.sh enable --restart 启动 Codex；transcript 已复制到剪贴板"
+                                )
+                            )
+                        )
+                        return
+                    }
+                }
+                paste(text, submit: true, completion: completion)
+            }
             return
         }
 
-        app.activate(options: [.activateAllWindows])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            if !force {
-                let applicationElement = AXUIElementCreateApplication(app.processIdentifier)
-                guard focusCodexEditorWithAccessibility(in: applicationElement) else {
-                    copyOnly(text)
-                    completion(
-                        .failure(
-                            BridgeError.submission(
-                                "无法安全聚焦唯一的 Codex 输入框；请使用 ./scripts/codex-accessibility.sh enable --restart 启动 Codex；transcript 已复制到剪贴板"
-                            )
-                        )
-                    )
-                    return
-                }
-            }
+        // 其他应用：直接粘贴到前台应用，不回车，避免误发送/误执行。
+        // 不做严格的 AX 输入框校验：⌘V 在没有输入框的位置本来就是无操作，
+        // 而各应用的 AX 角色差异很大，严格校验会误伤正常的编辑器。
+        let autoSubmit = frontmostBundle.map(Self.autoSubmitBundleIdentifiers.contains) ?? false
+        paste(text, submit: autoSubmit, completion: completion)
+    }
 
-            let snapshot = PasteboardSnapshot.capture()
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            guard pasteboard.setString(text, forType: .string) else {
-                snapshot.restore(ifUnchangedSince: pasteboard.changeCount)
-                completion(.failure(BridgeError.submission("无法写入剪贴板，已取消发送")))
-                return
-            }
-            let injectedChangeCount = pasteboard.changeCount
-            postKey(keyCode: 9, flags: .maskCommand)  // Cmd+V
+    private func paste(
+        _ text: String,
+        submit: Bool,
+        completion: @escaping @Sendable (Result<Void, Error>) -> Void
+    ) {
+        let snapshot = PasteboardSnapshot.capture()
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        guard pasteboard.setString(text, forType: .string) else {
+            snapshot.restore(ifUnchangedSince: pasteboard.changeCount)
+            completion(.failure(BridgeError.submission("无法写入剪贴板，已取消发送")))
+            return
+        }
+        let injectedChangeCount = pasteboard.changeCount
+        postKey(keyCode: 9, flags: .maskCommand)  // Cmd+V
+        if submit {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
                 postKey(keyCode: 36, flags: [])  // Return
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    snapshot.restore(ifUnchangedSince: injectedChangeCount)
-                    completion(.success(()))
-                }
             }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            snapshot.restore(ifUnchangedSince: injectedChangeCount)
+            completion(.success(()))
         }
     }
 

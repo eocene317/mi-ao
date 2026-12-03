@@ -20,7 +20,7 @@ struct Configuration {
     var peripheralIdentifier: UUID?
     var scanSeconds: TimeInterval = 20
     var captureSeconds: TimeInterval = 60
-    var modelPath: String = NSString(string: "~/.cache/mi-ao/ggml-base.bin").expandingTildeInPath
+    var modelPath: String = NSString(string: "~/.cache/mi-ao/ggml-small.bin").expandingTildeInPath
     var whisperPath: String?
     var language = "zh"
     var whisperPrompt: String?
@@ -30,7 +30,7 @@ struct Configuration {
         .expandingTildeInPath
     var silenceTimeout: TimeInterval = 1.5
     var silenceThreshold: Double = 35
-    var gainDB: Double = 20
+    var gainDB: Double = 0
     var submitToCodex = true
     var forceSubmit = false
     var debug = false
