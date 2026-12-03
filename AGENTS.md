@@ -14,7 +14,7 @@
 | 识别后端 base → small | `Configuration.swift`、`scripts/lib/project.sh`、`Resources/WhisperModel.sha256` |
 | 粘贴到前台应用；Codex / T3 Code 自动回车，其他应用只粘贴 | `Sources/MiAo/CodexSubmitter.swift` |
 | 中文提示词补术语（会话、终端、T3 Code、遥控器） | `WhisperTranscriber.swift` |
-| 可选云端识别后端（阿里云百炼 qwen3-asr-flash） | `Sources/MiAo/CloudASR.swift` |
+| 可选云端识别后端（阿里云百炼，默认 `fun-asr-flash`） | `Sources/MiAo/CloudASR.swift` |
 | 费用估算脚本 | `scripts/asr-cost.py` |
 
 ## 配置：`~/Library/Application Support/mi-ao/asr.json`
@@ -23,20 +23,23 @@
 
 ```json
 {
-  "baseURL": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+  "api": "dashscope-multimodal",
+  "baseURL": "https://dashscope.aliyuncs.com/api/v1",
   "apiKey": "sk-...",
-  "model": "qwen3-asr-flash",
-  "language": "zh",
-  "context": "T3 Code。Codex。米遥。会话。终端。遥控器。",
-  "replacements": { "T 三 Code": "T3 Code", "米瑶": "米遥" }
+  "model": "fun-asr-flash-2026-06-15",
+  "context": "T3 Code Codex 米遥 会话 终端 遥控器。",
+  "replacements": { "米聊": "米遥", "T 三 Code": "T3 Code" }
 }
 ```
 
 注意：
 
-- `language` 必须显式设 `zh`，自动判断会把"会话"听成"绘画"。
-- `context` 走 system 消息，**内容必须是数组** `[{ "type": "text", "text": "..." }]`，
-  纯字符串会返回 `400 InvalidParameter`。
+- `api: "dashscope-multimodal"` 走百炼原生多模态接口（`fun-asr-flash` 系列），
+  中英混说明显好于 `qwen3-asr-flash`，价格同为 `¥0.00022/秒`。
+- 不写 `api` 时走 OpenAI 兼容的 `/chat/completions`（`qwen3-asr-flash`）：
+  那条路径必须显式 `language: zh`，否则"会话"会变"绘画"；system 消息必须是数组
+  `[{ "type": "text", "text": "..." }]`，纯字符串返回 400。
+- `fun-asr-flash` 的 `context` 用 `input_text` 消息，限 400 字符；`language_hints` 只收 1 个值，通常留空。
 - `replacements` 在识别结果上按顺序做字符串替换，适合修固定错词。
 - 云端失败（网络 / 额度 / 超时）会自动回退本地 whisper。
 
